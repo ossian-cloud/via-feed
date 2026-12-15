@@ -15,6 +15,7 @@ import lombardia
 from sigle import SIGLA_REGION
 from atom import write_feed
 from ics import write_calendar
+from fetch import personlike
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data", "procedures.json")
@@ -518,7 +519,7 @@ def write_procedure_pages(outdir, procs, today, stale={}):
         rows = [("Procedura", p["procedure_type"]), ("Autorità competente", authority(p)),
                 ("Codice procedura (ID_VIP/ID_MATTM)", p.get("id_vip")), ("Codice o numero sul portale regionale", p.get("codice")),
                 ("Progetto", p.get("progetto")), ("Proponente", p.get("proponente")), ("Tipologia", p.get("tipologia")),
-                ("Luogo", place(p)), ("Avvio della consultazione", day(p.get("avvio"))),
+                ("Luogo", place(p)), ("Avvio della consultazione", day(p.get("avvio"))), ("Istanza presentata il", day(p.get("istanza"))),
                 ("Termine per le osservazioni", day(end) + (" (calcolato da me)" if p.get("termine_calcolato") or p.get("fine_pubblicazione") else "")),
                 ("Consultazioni aperte", rounds_text(p)),
                 ("Nota sul portale", p.get("note")), ("Stato sul portale", p.get("stato"))]
@@ -785,6 +786,10 @@ def main(outdir):
             if now - mtime > STALE_AFTER:
                 stale[src] = mtime
     for p in procs.values():
+        if p.get("src") == "valledaosta" and p.get("avvio"):  # the Region gives the filing date, not a consultation start
+            p["istanza"] = p.pop("avvio")
+        if p.get("proponente") and personlike(p["proponente"]):  # stored before a privacy rule was added (15 Dec: partnerships)
+            p["proponente"] = None
         if not p.get("title"):  # one titleless record stopped every build on 29 Oct
             p["title"] = p.get("oggetto") or ", ".join(x for x in (p.get("proponente"), p["procedure_type"], p.get("tipologia")) if x)
             print(f"no title: {p['id']}", file=sys.stderr)

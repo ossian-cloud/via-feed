@@ -163,7 +163,11 @@ def local_date(ts):
 
 def record(e, c, kind, old, today, now, comuni):
     start, end = local_date(e["dataInizioPubblicazione"]), local_date(e["dataFinePubblicazione"])
-    shown = end - dt.timedelta(days=1) if (end - start).days in (31, 46, 61) else end  # "30 giorni dalla pubblicazione"
+    # "30 giorni dalla pubblicazione": GeA windows run 1-3 days past the legal term (toscana-298: 32 days, notice "30
+    # giorni", 15 Dec audit), so a window just over 30/45/60 days shows start + 30/45/60, never a later date
+    span = (end - start).days
+    legal = next((n for n in (30, 45, 60) if n < span <= n + 3), None)
+    shown = start + dt.timedelta(days=legal) if legal else end
     cs = split_comuni(c.get("comune"), comuni)
     rec_desc = e.get("descrizione") or c.get("opera") or ""
     siglas = list(dict.fromkeys(s for _, s, _ in cs if s))

@@ -22,6 +22,7 @@ BASE = "https://va.mite.gov.it"
 UA = "OssianBot/0.1 (+https://ossian.cloud; ossian@ossian.cloud)"
 PAUSE = 3  # seconds between requests
 MAX_DETAIL = 40
+DETAIL_REFRESH_DAYS = 3
 KEEP_CLOSED_DAYS = 60
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data", "procedures.json")
@@ -80,13 +81,38 @@ def _sole_trader(q):
     return any(w in FIRST_NAMES for w in low)
 
 
+PARTNERSHIP = re.compile(r"\b(?:s\.\s?s\.?|s\.?n\.?c\.?|s\.?a\.?s\.?|societ[àa]['’]?\s+(?:agricola|semplice)|soc\.?\s?agr\.?\w*|e\s+fratelli|&\s*c\.?|\be\s+c\.)(?=\W|$)", re.I)
+CAPITAL = re.compile(r"\b(?:s\.?r\.?l|s\.?p\.?a|srls?|spa)\b", re.I)
+
+
+def _partnership(q):
+    """Partnerships named after their partners (15 Dec audit): 'M & M S.n.c. di Mario Rossi e C.', 'Società Agricola Rossi
+    Mario e Luigi S.s.', 'SOCIETA' AGRICOLA S.S. DI ROSSI MARIO E FRATELLI'. A partnership keyword, no capital-company
+    keyword, and a first name next to another plain word (not a place word): the name of a person, dropped like a sole trader."""
+    if not PARTNERSHIP.search(q) or CAPITAL.search(q):
+        return False
+    ws = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ']+", PARTNERSHIP.sub(" , ", q))]
+    skip = SAINT | {"di", "e", "ed", "del", "della", "c", "agricola", "società", "societa", "soc", "agr", "az", "azienda"}
+    m = re.search(r"\bdi\s+([A-Za-zÀ-ÿ']{2,})\s+([A-Za-zÀ-ÿ']{2,})\b(?!\.)", PARTNERSHIP.sub(" , ", q), re.I)
+    if m and not ({m[1].lower(), m[2].lower()} & skip) and not COMPANY.search(m[0]):
+        return True  # 'S.S. di Rossi Mario e fratelli': a partnership "di" two plain words names its partner
+    if any(a not in skip and e in ("e", "ed") and b in FIRST_NAMES for a, e, b in zip(ws, ws[1:], ws[2:])):
+        return True  # 'Locatelli Rosolino e Alessandro'
+    for a, b in zip(ws, ws[1:]):
+        if a in skip or b in skip:
+            continue
+        if a in FIRST_NAMES or b in FIRST_NAMES:
+            return True
+    return False
+
+
 def personlike(p):
     """Words only, in any case, 2 to 12 of them, no company or public-body keyword: likely one or more people
     ('GRIGOLI GIANCARLO', 'ing. Mario Rossi', 'METALFER di Coppola Antonio'). Some small firms get dropped too: safe side.
     Sole-trader forms with a keyword ('Azienda Agricola Mario Rossi', 'Rossi Mario & C.', 'Mario Rossi S.s.') are caught
     by _sole_trader."""
     q = TITLES.sub("", p.strip())
-    if _sole_trader(q):
+    if _sole_trader(q) or _partnership(q):
         return True
     ws = re.findall(r"[^\s,]+", q)
     return not COMPANY.search(q) and 2 <= len(ws) <= 12 and all(re.fullmatch(r"[A-Za-zÀ-ÿ']+", w) for w in ws)
@@ -328,10 +354,13 @@ def run(cache, max_detail):
     for pid in blocked_ids:
         seen.pop(pid, None)
         procs.pop(pid, None)
+    stale = (dt.date.fromisoformat(today) - dt.timedelta(days=DETAIL_REFRESH_DAYS)).isoformat()
     todo = [pid for pid, x in seen.items() if pid not in procs or not procs[pid].get("title")
             or "precedenti" not in procs[pid]  # one-off: records stored before the field existed get the earlier rounds
             or procs[pid].get("termine_osservazioni") != x["termine"]
-            or procs[pid].get("termini") != x["termini"]]
+            or procs[pid].get("termini") != x["termini"]
+            or procs[pid].get("detail_at", "") <= stale]  # 'Stato sul portale' moves: re-read every few days (15 Dec audit)
+    todo.sort(key=lambda pid: (pid in procs, procs.get(pid, {}).get("detail_at", "")))  # new first, then the oldest read
     print(f"home {len(home)}, avvisi {len(avvisi)}, open {len(seen)}, detail to fetch {len(todo)} (cap {max_detail})", file=sys.stderr)
     try:
         for pid in todo[:max_detail]:
@@ -345,7 +374,7 @@ def run(cache, max_detail):
                    "termine_osservazioni": x["termine"] or d.get("termine"), "termini": x["termini"], "stato": d.get("stato"),
                    "id_vip": d.get("id_vip"), "oggetto": d.get("oggetto"), "note": d.get("note"), "rounds": d.get("rounds"),
                    "precedenti": d.get("precedenti"), "ripubblicazione": d.get("ripubblicazione"),
-                   "first_seen": old.get("first_seen", today), "last_seen": today, "closed_at": None,
+                   "first_seen": old.get("first_seen", today), "last_seen": today, "closed_at": None, "detail_at": today,
                    "updated_at": now if old.get("termine_osservazioni") != (x["termine"] or d.get("termine")) else old.get("updated_at", now)}
             procs[pid] = scrub(rec)
     except Blocked as e:

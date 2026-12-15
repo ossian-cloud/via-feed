@@ -67,6 +67,8 @@ DAYS = re.compile(r"\bEntro\s+(?:\(\s*(\d+)\s*\)\s+([a-zà-ÿ]+)|([a-zà-ÿ]+)\s
                   r"pubblicazione\s+(?:della\s+documentazione|del\s+suddetto\s+avviso)", re.I)
 PUB_DOC = re.compile(r"pubblicazione\s+della\s+documentazione\s*\(\s*" + DATE)
 PUB_AVVISO = re.compile(r"(?:comunica|informa)\s+che\s*,?\s+(?:.{0,300}?\bpubblicato,?\s+)?in\s+data\s+" + DATE)
+# "si informa che in seguito del deposito ..., in data 04.12.2026 è stato pubblicato un nuovo avviso" (date before "pubblicato")
+PUB_AVVISO2 = re.compile(r"(?:comunica|informa)\s+che\b.{0,300}?\bin\s+data\s+" + DATE + r"\s*,?\s+(?:è|e'|sono)\s+stat[oia]\w*\s+pubblicat", re.S)
 SMALL = r"(?:di|del|della|dei|degli|delle|de|sa|su|s')"
 NAME = r"[A-ZÀ-Ý][\wà-ÿ'’]*(?:\s+(?:" + SMALL + r"\s+)?[A-ZÀ-Ý][\wà-ÿ'’]*)*"
 TITLE_COMUNE = re.compile(r"\b[Cc]omune\s+di\s+(" + NAME + r")")
@@ -207,7 +209,7 @@ def parse(h):
         if not (link and dm):
             continue  # not a consultation by its own text (deposit, integration, outcome...) or no procedure page
         n = days_stated(dm)
-        pm = PUB_DOC.search(body) if "documentazione" in dm[0].lower() else PUB_AVVISO.search(body)
+        pm = PUB_DOC.search(body) if "documentazione" in dm[0].lower() else (PUB_AVVISO.search(body) or PUB_AVVISO2.search(body))
         pub = to_iso(pm) if pm else None
         if not (n and pub):
             skipped += 1
@@ -248,8 +250,10 @@ def detail_fields(h):
     out = {}
     for i, x in enumerate(lines[:-1]):
         key = x.rstrip(":").strip().lower()
-        if key in ("pubblicazione", "termini per la consultazione", "comune/i", "provincia/e") and key not in out:
-            out[key] = lines[i + 1].rstrip(":")
+        key = {"comune": "comune/i", "comuni": "comune/i", "provincia": "provincia/e", "province": "provincia/e"}.get(key, key)
+        if key in ("pubblicazione", "termini per la consultazione", "comune/i", "provincia/e", "proponente") and key not in out:
+            if not lines[i + 1].endswith(":"):  # an empty field is followed by the next label
+                out[key] = lines[i + 1]
     return out
 
 
@@ -280,6 +284,9 @@ def apply_detail(rec, fields):
     names = {v.lower(): v for v in SIGLA_PROVINCE.values()}
     provs = [names[p.strip().lower()] for p in re.split(r"[,;/]", fields.get("provincia/e", "")) if p.strip().lower() in names]
     comuni = [comune_name(c) for c in re.split(r"[,;]", fields.get("comune/i", "")) if 2 <= len(c.strip()) <= 40]
+    prop = ws(fields.get("proponente", ""))
+    if 3 <= len(prop) <= 150 and not personlike(prop):  # the Region's own field beats the news-text guess
+        rec["proponente"] = prop
     if comuni:
         rec["comuni"] = comuni
     if provs:
@@ -322,6 +329,8 @@ def run(src=None):
         if e.code in (403, 429):
             open(BLOCKED, "w").write(f"{now} HTTP {e.code} on {PAGE}\n")
         sys.exit(f"sardegna: HTTP {e.code} on {PAGE}")
+    except (urllib.error.URLError, TimeoutError) as e:
+        sys.exit(f"sardegna: fetch failed ({e}), stored data kept")
     seen_blocks, items, skipped = parse(h)
     if seen_blocks < MIN_BLOCKS or len(items) < MIN_ITEMS:
         sys.exit(f"sardegna: parsed only {seen_blocks} news blocks, {len(items)} with a deadline: layout or wording changed? nothing written")
