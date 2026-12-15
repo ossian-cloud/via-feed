@@ -145,7 +145,7 @@ def computed_note(p):
 
 def entry(p):
     e = html.escape
-    rows = [("Procedura", p["procedure_type"]), ("Progetto", p.get("progetto")), ("Proponente", p.get("proponente")),
+    rows = [("Procedura", p.get("procedura") or p["procedure_type"]), ("Progetto", p.get("progetto")), ("Proponente", p.get("proponente")),
             ("Tipologia", p.get("tipologia")), ("Luogo", place(p)),
             ("Avvio consultazione", day(p.get("avvio"))),
             ("Termine osservazioni", day(p["termine_osservazioni"]) + (" (calcolato da me)" if p.get("termine_calcolato") or p.get("fine_pubblicazione") else "")),
@@ -516,7 +516,7 @@ def write_procedure_pages(outdir, procs, today, stale={}):
             continue
         closed = end < today or bool(p.get("closed_at"))
         regs = regions_of(p)
-        rows = [("Procedura", p["procedure_type"]), ("Autorità competente", authority(p)),
+        rows = [("Procedura", p.get("procedura") or p["procedure_type"]), ("Autorità competente", authority(p)),
                 ("Codice procedura (ID_VIP/ID_MATTM)", p.get("id_vip")), ("Codice o numero sul portale regionale", p.get("codice")),
                 ("Progetto", p.get("progetto")), ("Proponente", p.get("proponente")), ("Tipologia", p.get("tipologia")),
                 ("Luogo", place(p)), ("Avvio della consultazione", day(p.get("avvio"))), ("Istanza presentata il", day(p.get("istanza"))),
@@ -565,7 +565,7 @@ def write_procedure_pages(outdir, procs, today, stale={}):
         name, c = short_title(p).rstrip("."), first_comune(p)
         name = short(name, 55) + (f" ({c})" if c and c.lower() not in name.lower() else "")
         title = f"{name}: osservazioni {type_label(p)} entro il {day(end)}"
-        desc = (f"{p['procedure_type']}" + (f" di {p['proponente']}" if p.get("proponente") else "")
+        desc = (f"{p.get('procedura') or p['procedure_type']}" + (f" di {p['proponente']}" if p.get("proponente") else "")
                 + (f", {place(p)}" if place(p) else "") + f". Osservazioni del pubblico entro il {day(end)}.")
         extra = '\n<meta name="robots" content="noindex">' if closed else ""
         rel = page_rel(p)

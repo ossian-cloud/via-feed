@@ -242,6 +242,13 @@ def parse_detail(h, termini=()):
            "avvio": last_date(src, START, min(termini) if termini else None),
            "termine": last_date(t, END),
            "stato": re.split(r"\s+\d{4,}|\s+\d\d/\d\d/\d{4}", stato)[0][:80] if stato else None}
+    # the "Scegli la procedura" table names each procedure exactly ("Valutazione Impatto Ambientale (PNIEC-PNRR)",
+    # "Aggiornamento AIA per modifica non sostanziale"); the home listing only says "Valutazione Impatto Ambientale"
+    table = [[clean(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+             for r in re.findall(r'<tr class="trProcedura">(.*?)</tr>', h, re.S)]
+    table = [r for r in table if len(r) >= 3 and r[0]]
+    row = next((r for r in table if id_vip and r[2] == id_vip), None) or (table[0] if len(table) == 1 else None)
+    out["procedura"] = row[0][:120] if row else None
     if blk:
         by_end = {}  # deadline -> start; a repeated deadline is one round
         for a, d in rounds(blk):
@@ -381,7 +388,7 @@ def run(cache, max_detail):
                    "proponente": d.get("proponente"), "regioni": d.get("regioni", []), "province": d.get("province", []),
                    "comuni": d.get("comuni", []), "avvio": d.get("avvio") or x.get("avvio"),
                    "termine_osservazioni": x["termine"] or d.get("termine"), "termini": x["termini"], "stato": d.get("stato"),
-                   "id_vip": d.get("id_vip"), "oggetto": d.get("oggetto"), "note": d.get("note"), "rounds": d.get("rounds"),
+                   "procedura": d.get("procedura"), "id_vip": d.get("id_vip"), "oggetto": d.get("oggetto"), "note": d.get("note"), "rounds": d.get("rounds"),
                    "precedenti": d.get("precedenti"), "ripubblicazione": d.get("ripubblicazione"),
                    "first_seen": old.get("first_seen", today), "last_seen": today, "closed_at": None, "detail_at": today,
                    "updated_at": now if old.get("termine_osservazioni") != (x["termine"] or d.get("termine")) else old.get("updated_at", now)}
