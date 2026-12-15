@@ -363,9 +363,18 @@ def run(cache, max_detail):
     todo.sort(key=lambda pid: (pid in procs, procs.get(pid, {}).get("detail_at", "")))  # new first, then the oldest read
     print(f"home {len(home)}, avvisi {len(avvisi)}, open {len(seen)}, detail to fetch {len(todo)} (cap {max_detail})", file=sys.stderr)
     try:
+        failed = 0
         for pid in todo[:max_detail]:
             x = seen[pid]
-            d = {k: v for k, v in parse_detail(fetch_detail(pid, cache), x["termini"]).items() if v}
+            try:
+                page = fetch_detail(pid, cache)
+            except (urllib.error.URLError, TimeoutError, OSError) as e:  # one slow page must not lose the whole run
+                print(f"detail {pid} failed ({e}): kept as stored", file=sys.stderr)
+                failed += 1
+                if failed >= 3:
+                    break  # the portal is struggling: stop here and save what was read
+                continue
+            d = {k: v for k, v in parse_detail(page, x["termini"]).items() if v}
             old = procs.get(pid, {})
             rec = {"id": pid, "url": f"{BASE}/it-IT/Oggetti/Info/{pid}", "procedure_type": x["procedure_type"],
                    "tipologia": d.get("tipologia") or x["tipologia"], "title": d.get("title") or x["title"],
