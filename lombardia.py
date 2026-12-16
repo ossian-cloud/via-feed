@@ -11,19 +11,22 @@ too). Kind: 3 VIA, 2 verifica di assoggettabilità. On 2026-10-28 only (7,3), (6
 are asked in case they fill up. robots.txt of the host: 404 (checked by hand 2026-10-28). If the host answers 403/429,
 data/BLOCKED-LOMBARDIA is written and stops all further runs.
 
-Requests per run: 6, PAUSE seconds apart; nothing is written unless all 6 succeed.
+Requests per run: 6 Agenda calls, PAUSE seconds apart; nothing is written unless all 6 succeed. Plus one scheda call per
+new open project (a failed one is retried next run).
 
 Rules:
 - Included: items whose dataScad is today or later. The Agenda drops an item on its dataScad day: a stored item
   whose deadline is today stays open until tomorrow even when not listed. Authority = the competent entity: "Regione Lombardia" (level 7),
   "Provincia di X" / "Città metropolitana di Milano" (level 6, X from the province suffix of the code, e.g. VER0713-BS),
-  "Comune" (level 5; the register gives no name). The list is the Region's register but not only the Region's procedures.
+  "Comune di X" (level 5; X from the scheda di sintesi, else just "Comune"). The list is the Region's register but not only the Region's procedures.
 - Title: the project description (first sentence, at most ~150 characters, "Richiedente:"/"Ditta" parts and any name of
   the proponent's people removed) + " - Comune (Provincia)" when the comune is in the text as "comune di X" or as the only
   "X (SIGLA)" in it, else " - Provincia di X" (or "Lombardia" for a regional item without a recognisable place).
 - Proponent: the "Azienda"/"Ente" in the `proponenti` field; the people listed after it are never read. Dropped when it
   looks like a natural person (fetch.personlike / scrub) or when it ends in a "DI NAME SURNAME" without a company form.
 - Link: the public summary page of the procedure on silvia.servizirl.it (route scheda-sintesi of the AngularJS app).
+- Places (since 2026-12-16): the comuni among the scheda's "enti interessabili" (read_detail, one request per new
+  open project, at most DETAIL_CAP a run, cached in "silvia"); without a scheda, the text rules above.
 - "province": from the code suffix (Province items) or from "(SIGLA)" in the text; "regioni" is ["Lombardia"].
 
 Usage: python3 lombardia.py
@@ -35,16 +38,20 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
 from fetch import UA, scrub, iso, personlike, KEEP_CLOSED_DAYS
 from sigle import SIGLA_PROVINCE, SIGLA_REGION
+from lombardia_comuni import COMUNI
 
 AGENDA = "https://www.silvia.servizirl.it/silviaweb/getAllAgenda.html?statoF=100&idTipoEnte={ente}&idTipoProcedura={kind}"
 SCHEDA = "https://www.silvia.servizirl.it/silviaweb/#/scheda-sintesi?idTipoEnte={ente}&idTipoProcedura={kind}&idProgetto={pid}&idProvenienza=1"
 HOME = "https://www.silvia.servizirl.it/silviaweb/"
+DETAIL = "https://www.silvia.servizirl.it/silviaweb/getSchedaSintesiByIdProgetto.html?idProgetto={pid}"
+DETAIL_CAP = 25  # scheda requests per run: once per new open project (about 1-3 a day after the first run)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data", "lombardia.json")
 BLOCKED = os.path.join(HERE, "data", "BLOCKED-LOMBARDIA")
@@ -146,6 +153,8 @@ def sentence(descr, raw, names, more=()):
     m = re.search(r"\brelativ\w+ (?:al|all['’]|ad un) ?(?:progetto|intervento)\s*(?:di\s+)?[:,]?\s*(.{12,})", s, re.I)
     if m:
         s = re.split(r"\s+(?:da realizzarsi|ubicat\w+|sit\w+)\b", m[1])[0]
+        if len(re.sub(r"[^A-Za-zÀ-ÿ]", "", s)) < 8:  # "relativa al progetto <> da realizzarsi" (22457): the name was lost upstream
+            return ""
     else:
         s = re.sub(r"^(?:Il progetto riguarda|Allo stato di fatto)\s+", "", s)
         cut = s.find(" ai sensi ")
@@ -185,7 +194,49 @@ def ptype(kind, descr):
     return TYPES[kind]
 
 
-def record(x, old, today, now):
+def comune_key(s):
+    """'CANTU'' / 'Cantù' -> CANTU, the key of lombardia_comuni.COMUNI."""
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().upper()
+    return " ".join(re.sub(r"[^A-Z]+", " ", s).split())
+
+
+def _comune(descr):
+    m = re.match(r"\s*COMUNE\s+DI\s+(.+)", descr or "", re.I)
+    return COMUNI.get(comune_key(m[1])) if m else None
+
+
+def read_detail(d):
+    """SILVIA's scheda di sintesi (JSON, read once per project, audit 2026-12-16) -> the fields used:
+    - "comuni": the comuni among the "enti interessabili" ("COMUNE DI X", matched to ISTAT names, [name, sigla]);
+      the Agenda text names a place only sometimes (6 of 18 open items had none);
+    - "comune_ac": the competent Comune for level-5 items (progetto.ente), which the Agenda does not name;
+    - "dimezzati": progetto.progettoViaTerminiOsservazioniDimezzatiFlag, stored, not shown. On 2026-12-16 it was true
+      on 4 of 4 VIA items and 0 of 13 verifiche, all with dataScad = dataAvvio + 30: consistent with the VIA term
+      already halved from 60 to 30 days (art. 24 as amended in 2020), so no warning is shown. Re-check if a VIA item
+      ever has the flag and a 60-day dataScad, or a verifica has it."""
+    p = d.get("progetto") or {}
+    comuni = []
+    for e in d.get("listaEntiInteressabiliByProgetto") or []:
+        c = _comune((e or {}).get("descrEnte"))
+        if c and list(c) not in comuni:
+            comuni.append(list(c))
+    ac = _comune((p.get("ente") or {}).get("descrEnte"))
+    return {"comuni": comuni, "comune_ac": list(ac) if ac else None,
+            "dimezzati": p.get("progettoViaTerminiOsservazioniDimezzatiFlag") is True}
+
+
+def where_of(cs):
+    """[[name, sigla], ...] -> "A (BS)", "A e B (MI)", "A (CO) e B (LC)", "A (BS) e altri 2 comuni"."""
+    (a, sa) = cs[0]
+    if len(cs) == 1:
+        return f"{a} ({sa})"
+    if len(cs) == 2:
+        b, sb = cs[1]
+        return f"{a} e {b} ({sa})" if sa == sb else f"{a} ({sa}) e {b} ({sb})"
+    return f"{a} ({sa}) e altri {len(cs) - 1} comuni"
+
+
+def record(x, old, today, now, det=None):
     ente, kind = int(x["idTipoEnte"]), int(x["idTipoProcedura"])
     code = x["codProcedura"]
     suffix = code.rsplit("-", 1)[-1] if "-" in code else ""
@@ -198,7 +249,7 @@ def record(x, old, today, now):
         if t and t not in names:
             names.append(t)
     props = ", ".join(names) or None
-    what = sentence(x["descrProgetto"], raw, people(x["proponenti"]), [r for r, _ in comps[1:]])
+    what = sentence(x["descrProgetto"], raw, people(x["proponenti"]), [r for r, _ in comps[1:]]) or "Progetto senza nome nel registro SILVIA"
     if len(what) < 60 and prop and prop not in what:
         what += " - " + prop  # (first company only: keeps the title short)
     if ente == 7:
@@ -206,19 +257,29 @@ def record(x, old, today, now):
     elif ente == 6:
         auth = provincia(suffix) if suffix in LOMBARD else PROVINCIA_ND
     else:
-        auth = COMUNE
-    if com:
+        auth = f"Comune di {det['comune_ac'][0]}" if det and det.get("comune_ac") else COMUNE
+    cs = (det or {}).get("comuni") or ([det["comune_ac"]] if det and det.get("comune_ac") else [])
+    provs = [SIGLA_PROVINCE[psig]] if psig else []
+    if cs:
+        where = where_of(cs)
+        coms = [c for c, _ in cs]
+        provs = list(dict.fromkeys(provs + [SIGLA_PROVINCE[s] for _, s in cs if s in SIGLA_PROVINCE]))
+    elif com:
         where = com + (f" ({psig})" if psig else "")
+        coms = [com]
     else:
         where = provincia(psig) if psig else "Lombardia"
+        coms = []
     avvio = iso(x["dataAvvio"])
     rec = {"id": f"lombardia-{x['idProgetto']}", "authority": auth, "codice": code,
            "url": SCHEDA.format(ente=ente, kind=kind, pid=x["idProgetto"]), "procedure_type": ptype(kind, x["descrProgetto"]), "tipologia": None,
            "title": f"{what} - {where}", "proponente": props, "regioni": ["Lombardia"],
-           "province": [SIGLA_PROVINCE[psig]] if psig else [], "comuni": [com] if com else [], "avvio": avvio,
+           "province": provs, "comuni": coms, "avvio": avvio,
            "termine_osservazioni": iso(x["dataScad"]), "termini": [iso(x["dataScad"])], "stato": None,
            "first_seen": old.get("first_seen", today), "last_seen": today, "closed_at": None,
            "updated_at": now if old.get("termine_osservazioni") != iso(x["dataScad"]) else old.get("updated_at", now)}
+    if det is not None:
+        rec["silvia"] = det  # cache: the scheda is read once per project
     return scrub(rec)
 
 
@@ -254,6 +315,7 @@ def run():
     if not rows and stored_open:
         sys.exit("lombardia: no rows at all but open records are stored: endpoint changed? nothing written")
     seen, national, past, bad, dup, keys = {}, 0, 0, 0, 0, set()
+    budget, details = DETAIL_CAP, 0
     for x in rows:
         if x["codProcedura"].endswith("-MA"):
             national += 1
@@ -271,7 +333,22 @@ def run():
         elif d < today:
             past += 1
         else:
-            rec = record(x, procs.get(f"lombardia-{x['idProgetto']}", {}), today, now)
+            old = procs.get(f"lombardia-{x['idProgetto']}", {})
+            det = old.get("silvia")
+            if det is None and budget > 0:  # a failed scheda is retried next run; the Agenda data is used meanwhile
+                budget -= 1
+                time.sleep(PAUSE)
+                try:
+                    det = read_detail(get(DETAIL.format(pid=x["idProgetto"])))
+                    details += 1
+                except urllib.error.HTTPError as e:
+                    print(f"lombardia: scheda {x['idProgetto']}: HTTP {e.code}", file=sys.stderr)
+                    if e.code in (403, 429):
+                        open(BLOCKED, "w").write(f"{now} HTTP {e.code} on {DETAIL.format(pid=x['idProgetto'])}\n")
+                        budget = 0
+                except (urllib.error.URLError, ValueError, AttributeError, TypeError, OSError) as e:
+                    print(f"lombardia: scheda {x['idProgetto']}: {e}", file=sys.stderr)
+            rec = record(x, old, today, now, det)
             seen[rec["id"]] = rec
     # a row without a readable deadline might be open: never read that as "closed"
     if bad:
@@ -293,7 +370,7 @@ def run():
         json.dump(procs, f, ensure_ascii=False, indent=1, sort_keys=True)
     os.replace(DATA + ".tmp", DATA)
     print(f"lombardia: {len(rows)} items, {national} national (dropped), {past} past deadline (dropped), "
-          f"{len(seen)} open, stored {len(procs)}", file=sys.stderr)
+          f"{len(seen)} open, stored {len(procs)}, schede read {details}", file=sys.stderr)
 
 
 if __name__ == "__main__":

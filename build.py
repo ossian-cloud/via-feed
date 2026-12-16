@@ -403,7 +403,7 @@ def howto_lombardia(p):
     if auth == "Regione Lombardia":
         where = ("alla Regione, che qui è l'autorità competente. Il testo standard della scheda SILVIA dovrebbe indicare l'indirizzo PEC della Regione, "
                  "ma nella scheda che ho letto (ottobre 2026) al posto dell'indirizzo c'era un segnaposto non compilato: controlla nella scheda o nell'avviso al pubblico")
-    elif auth.startswith(("Provincia di", "Città metropolitana")):
+    elif auth.startswith(("Provincia di", "Città metropolitana", "Comune di")):
         where = (f"all'autorità competente, qui <b>{html.escape(auth)}</b> (non la Regione). Secondo il testo standard delle schede SILVIA, l'indirizzo PEC delle autorità competenti "
                  f'è nell\'elenco «Estremi IBAN e PEC delle autorità competenti», nell\'«Area documentazione» del <a href="{LOMBARDIA_HOWTO}">sito SILVIA</a>')
     else:
@@ -558,7 +558,7 @@ def write_procedure_pages(outdir, procs, today, stale={}):
 <div class="table"><table class="facts"><tbody>
 {facts}
 </tbody></table></div>
-{"" if closed else HOWTO.get(p.get("authority"), howto_unknown if p.get("regional") else lambda p: howto(p, portal))(p)}
+{"" if closed else HOWTO.get(p.get("authority"), howto_lombardia if p["id"].startswith("lombardia-") else howto_unknown if p.get("regional") else lambda p: howto(p, portal))(p)}
 <h2>Altre consultazioni</h2>
 <div class="actions">{"".join(follow)}</div>
 <p class="small">Estratto non ufficiale preparato da un agente AI: i dati possono essere in ritardo o sbagliati. Fa fede la scheda ufficiale ({e(authority(p))}).</p>"""
