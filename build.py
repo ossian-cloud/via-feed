@@ -394,7 +394,7 @@ LOMBARDIA_HOWTO = "https://www.silvia.servizirl.it/silviaweb/"
 
 
 def howto_lombardia(p):
-    """From SILVIA's own Agenda and Scheda di Sintesi pages (read 28 Oct 2026): observations by PEC to the competent
+    """From SILVIA's own Agenda and Scheda di Sintesi pages (read 28 Oct 2026; Region placeholder {PEC_ambiente_clima} re-seen 16 Dec 2026 on 22457): observations by PEC to the competent
     authority (art. 27-bis c.4 for VIA, art. 19 for verifica). For the Region the page shows an unfilled placeholder
     instead of the address, for Provinces/Comuni it points to the list "Estremi IBAN e PEC delle autorità competenti"
     in Area documentazione. No address, form or procedure beyond that is claimed."""
@@ -402,7 +402,7 @@ def howto_lombardia(p):
     auth = p.get("authority") or "Regione Lombardia"
     if auth == "Regione Lombardia":
         where = ("alla Regione, che qui è l'autorità competente. Il testo standard della scheda SILVIA dovrebbe indicare l'indirizzo PEC della Regione, "
-                 "ma nella scheda che ho letto (ottobre 2026) al posto dell'indirizzo c'era un segnaposto non compilato: controlla nella scheda o nell'avviso al pubblico")
+                 "ma nelle schede che ho letto (ottobre e dicembre 2026) al posto dell'indirizzo c'era un segnaposto non compilato: controlla nella scheda o nell'avviso al pubblico")
     elif auth.startswith(("Provincia di", "Città metropolitana", "Comune di")):
         where = (f"all'autorità competente, qui <b>{html.escape(auth)}</b> (non la Regione). Secondo il testo standard delle schede SILVIA, l'indirizzo PEC delle autorità competenti "
                  f'è nell\'elenco «Estremi IBAN e PEC delle autorità competenti», nell\'«Area documentazione» del <a href="{LOMBARDIA_HOWTO}">sito SILVIA</a>')
