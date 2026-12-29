@@ -317,6 +317,19 @@ def get(url, timeout=60):
         return r.read().decode("utf-8", "replace")
 
 
+def get_page():
+    """The news page, with one retry after a pause on a timeout or network error (intermittent timeouts, Dec 2026).
+    HTTP errors are not retried: a 403/429 must stop us at once."""
+    try:
+        return get(PAGE)
+    except urllib.error.HTTPError:
+        raise
+    except (urllib.error.URLError, TimeoutError) as e:
+        print(f"sardegna: news page failed ({e}), one retry in 60 s", file=sys.stderr)
+        time.sleep(60)
+        return get(PAGE)
+
+
 def run(src=None):
     if os.path.exists(BLOCKED):
         sys.exit(f"data/BLOCKED-SARDEGNA exists, not running: {open(BLOCKED).read().strip()}")
@@ -324,7 +337,7 @@ def run(src=None):
     today = now[:10]
     procs = json.load(open(DATA, encoding="utf-8")) if os.path.exists(DATA) else {}
     try:
-        h = open(src, encoding="utf-8").read() if src else get(PAGE)
+        h = open(src, encoding="utf-8").read() if src else get_page()
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
             open(BLOCKED, "w").write(f"{now} HTTP {e.code} on {PAGE}\n")
