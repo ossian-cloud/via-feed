@@ -125,6 +125,11 @@ def run():
         try:
             rows = parse(get(url), url)
         except urllib.error.HTTPError as e:
+            if e.code == 404 and y == year and today[5:] <= "03-01":
+                # early in the year the Region may not have created progetti-<year> yet: read last year's only
+                print(f"veneto: no page for {y} yet (HTTP 404), reading {y - 1} only", file=sys.stderr)
+                time.sleep(PAUSE)
+                continue
             if e.code in (403, 429):
                 open(BLOCKED, "w").write(f"{now} HTTP {e.code} on {url}\n")
             sys.exit(f"veneto: HTTP {e.code} on {url}")
