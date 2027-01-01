@@ -119,12 +119,21 @@ def run():
     today = now[:10]
     year = int(today[:4])
     procs = json.load(open(DATA, encoding="utf-8")) if os.path.exists(DATA) else {}
-    seen, nrows = {}, 0
-    for y in (year, year - 1):
+    seen, nrows, unread = {}, 0, set()
+    # this year and last year, plus any older year that still has a stored project with a future deadline
+    # (1 Jan 2027: veneto-2025-82, open to 2 Jan, was closed because progetti-2025 was no longer read)
+    older = {int(k.split("-")[1]) for k, v in procs.items()
+             if (v.get("termine_osservazioni") or "") >= today and int(k.split("-")[1]) < year - 1}
+    for y in [year, year - 1] + sorted(older, reverse=True):
         url = PAGE.format(year=y)
         try:
             rows = parse(get(url), url)
         except urllib.error.HTTPError as e:
+            if y in older:
+                print(f"veneto: HTTP {e.code} on {url}, keeping its stored projects as they are", file=sys.stderr)
+                unread.add(y)
+                time.sleep(PAUSE)
+                continue
             if e.code == 404 and y == year and today[5:] <= "03-01":
                 # early in the year the Region may not have created progetti-<year> yet: read last year's only
                 print(f"veneto: no page for {y} yet (HTTP 404), reading {y - 1} only", file=sys.stderr)
@@ -142,7 +151,7 @@ def run():
                 seen[rec["id"]] = rec
         time.sleep(PAUSE)
     for pid, r in procs.items():
-        if pid not in seen and not r.get("closed_at"):
+        if pid not in seen and not r.get("closed_at") and int(pid.split("-")[1]) not in unread:
             r["closed_at"] = today
     procs.update(seen)
     limit = (dt.date.fromisoformat(today) - dt.timedelta(days=KEEP_CLOSED_DAYS)).isoformat()
