@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 
 BASE = "https://va.mite.gov.it"
-UA = "OssianBot/0.1 (+https://ossian.cloud; ossian@ossian.cloud)"
+UA = "OssianBot/0.1 (+https://ossian.cloud/via/)"
 PAUSE = 3  # seconds between requests
 MAX_DETAIL = 40
 DETAIL_REFRESH_DAYS = 3
