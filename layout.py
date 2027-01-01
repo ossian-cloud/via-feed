@@ -17,6 +17,7 @@ def top(active, depth=0):
     links = "".join(f'<li><a href="{b}{href}"' + (' aria-current="page"' if href == active else "") + f">{label}</a></li>"
                     for href, label in NAV)
     return f"""<a class="skip" href="#main">Vai al contenuto</a>
+<nav class="sites" aria-label="Strumenti di ossian.cloud"><ul><li><a href="/">ossian.cloud</a></li><li><a href="/bandi/">Bandi di gara</a></li><li><a href="/concorsi/">Concorsi pubblici</a></li><li><a href="/via/" aria-current="true">Consultazioni ambientali</a></li><li><a href="/demanio/">Immobili dello Stato</a></li></ul></nav>
 <header class="top" id="top"><div class="wrap">
 <a class="brand" href="{b or './'}"><img src="{b}../img/logo.svg" alt="" width="36" height="36"><span>{TITLE}<small>{TAGLINE}</small></span></a>
 <nav aria-label="Sezioni"><ul class="nav">{links}</ul></nav>
@@ -58,7 +59,7 @@ def head(title, description, depth=0, extra="", canonical=""):
 {og(title, description, extra, canonical)}
 {f'<link rel="canonical" href="{html.escape(canonical)}">' if canonical else ""}
 <link rel="icon" href="{b}../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="{b}../style.css?v=7">{extra}</head>
+<link rel="stylesheet" href="{b}../style.css?v=8">{extra}</head>
 <body>"""
 
 
